@@ -1,5 +1,5 @@
 """
-fill_it_form v10.1
+fill_it_form v10.2
 """
 
 import io
@@ -52,6 +52,10 @@ CONT_MARK   = "...(มีต่อหน้า {})"
 # for real (redacted, not covered) and every signature goes on page 2 — the form's signers, then the
 # users named in the request who accept the work ("acceptors").
 SIGN_AREA = (58, 576, 559, 737)   # (x0, top, x1, bot) page 1 signature section, inside the border
+# with the signature section gone, the note runs on into its space (down to the "page 2" box);
+# lines past the template's 3 dotted rules get a rule drawn to match
+NOTE_BOT_TWO_PAGE = 650
+NOTE_RULES = 3
 
 # Label overrides — draw white rect + new text to replace printed template labels
 # key: data key   value: (x0, top, x1, bot, fsize, color)
@@ -100,8 +104,9 @@ def _wrap_lines(c, text, max_w, fsize):
     return lines
 
 
-def wrap_text(c, text, x0, x1, top, bot, fsize, cont_page=2):
-    """Word-wrap within field at fixed font. Returns True if text overflowed (marked, continued on cont_page)."""
+def wrap_text(c, text, x0, x1, top, bot, fsize, cont_page=2, rule_from=None):
+    """Word-wrap within field at fixed font. Returns True if text overflowed (marked, continued on cont_page).
+    rule_from: draw a dotted rule under line i >= rule_from (where the template has none)."""
     max_w     = x1 - x0 - 4
     box_h     = bot - top
     line_h    = fsize * 1.4
@@ -123,6 +128,12 @@ def wrap_text(c, text, x0, x1, top, bot, fsize, cont_page=2):
     for i, line in enumerate(lines):
         y = rl_top - fsize + descent - i * line_h
         c.drawString(x0 + 2, y, line)
+        if rule_from is not None and i >= rule_from:
+            c.saveState()
+            c.setLineWidth(0.4)
+            c.setDash(1, 1)
+            c.line(112, y - 2.5, 512, y - 2.5)   # template rules sit ~2.5pt under the baseline
+            c.restoreState()
     return overflow
 
 
@@ -242,13 +253,13 @@ def move_signatures(pdf_bytes, data):
     x0, _, x1, _ = SIGN_AREA
     c.setStrokeColorRGB(*BLACK)
     c.setDash(4, 3)
-    c.rect(x0 + 40, PAGE_H - 690, x1 - x0 - 80, 66, fill=0, stroke=1)
+    c.rect(x0 + 40, PAGE_H - 726, x1 - x0 - 80, 66, fill=0, stroke=1)   # low in the section: room for the note above
     c.setFillColorRGB(*BLACK)
     c.setFont("Thai", 18)
-    c.drawCentredString(PAGE_W / 2, PAGE_H - 650, "ส่วนลงนาม อยู่ที่หน้า 2")
+    c.drawCentredString(PAGE_W / 2, PAGE_H - 686, "ส่วนลงนาม อยู่ที่หน้า 2")
     roles = [s[0] for s in data["signers"]] + (["ผู้ตรวจรับ"] if data.get("acceptors") else [])
     c.setFont("Thai", 13)
-    c.drawCentredString(PAGE_W / 2, PAGE_H - 672, " · ".join(roles))
+    c.drawCentredString(PAGE_W / 2, PAGE_H - 708, " · ".join(roles))
     c.save()
 
     doc = fitz.open(stream=pdf_bytes, filetype="pdf")
@@ -263,6 +274,8 @@ def fill_pdf(data: dict, template_bytes: bytes) -> bytes:
     data = dict(data)
     data["sign_approver"] = data.get("sign_approver") or "ภาณุ ธีรภานุ"
     two_page = bool(data.get("signers"))
+    if two_page:   # remove the template's signature section first, so text drawn there (long note) stays
+        template_bytes = move_signatures(template_bytes, data)
 
     sign_pages = None
     if two_page:
@@ -285,7 +298,10 @@ def fill_pdf(data: dict, template_bytes: bytes) -> bytes:
 
         c.setFillColorRGB(*color)
         if field in WRAP_FIELDS:
-            if wrap_text(c, value, x0, x1, top, bot, fsize, cont_page):
+            rules = None
+            if two_page and field == "note":
+                bot, rules = NOTE_BOT_TWO_PAGE, NOTE_RULES
+            if wrap_text(c, value, x0, x1, top, bot, fsize, cont_page, rules):
                 overflowed.append(field)
         else:
             c.setFont("Thai", fsize)
@@ -332,7 +348,7 @@ def fill_pdf(data: dict, template_bytes: bytes) -> bytes:
 
     out = io.BytesIO()
     writer.write(out)
-    return move_signatures(out.getvalue(), data) if two_page else out.getvalue()
+    return out.getvalue()
 
 
 app = Flask(__name__)
@@ -350,4 +366,4 @@ def handle_fill_it_form():
 
 @app.route("/", methods=["GET"])
 def health():
-    return "ok v10.1", 200
+    return "ok v10.2", 200

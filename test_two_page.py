@@ -43,4 +43,11 @@ assert "(มีต่อหน้า 4)" in d[0].get_text() and "ส่วนล
 
 d = fill(sign_requester="ผู้ขอเดิม", detail="ยาว " * 400)
 assert len(d) == 2 and "ผู้ขอเดิม" in d[0].get_text() and "(มีต่อหน้า 2)" in d[0].get_text(), "no signers → one-page form as before"
+# long note: runs on into the removed signature section (kept, not redacted) before continuing on a later page
+NOTE = "พนักงานที่ขอ: 1) วิภาวรรณ์ วาวิลัย รหัส SP2613 " + "ผู้ใช้งานใส่รหัสเข้าคอมพิวเตอร์ผิดเกินจำนวนที่กำหนด ทำให้คอมพิวเตอร์ล็อค " * 6 + "ท้ายสุดของหมายเหตุ"
+d = fill(signers=SIGNERS, acceptors=[], note=NOTE)
+assert len(d) == 2, "note fits on page 1 now"
+assert "ท้ายสุดของหมายเหตุ" in d[0].get_text(clip=fitz.Rect(0, Main.SIGN_AREA[1], Main.PAGE_W, Main.NOTE_BOT_TWO_PAGE))
+d = fill(signers=SIGNERS, acceptors=[], note="ยาว " * 400)
+assert len(d) == 3 and "(มีต่อหน้า 3)" in d[0].get_text(), "longer note still continues"
 print("two-page checks passed")
